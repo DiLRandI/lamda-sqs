@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: SQS -> Go Lambda -> S3 (external SQS & S3 passed as parameters)
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Existing S3 bucket name to write objects to
+  QueueArn:
+    Type: String
+    Description: Existing SQS queue ARN to subscribe this Lambda to
+
+Resources:
+  SqsToS3Function:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./build/sqs_to_s3/
+      Handler: bootstrap
+      Runtime: provided.al2023
+      Architectures:
+        - x86_64
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref BucketName
+
+      Events:
+        SQSEvent:
+          Type: SQS
+          Properties:
+            Queue: !Ref QueueArn
+            BatchSize: 10
+            Enabled: true
+
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - AWSLambdaSQSQueueExecutionRole
+        - S3WritePolicy:
+            BucketName: !Ref BucketName
+
+  ApiGetS3ObjectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./build/api_get_s3/
+      Handler: bootstrap
+      Runtime: provided.al2023
+      Architectures:
+        - x86_64
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref BucketName
+      Events:
+        GetObject:
+          Type: Api
+          Properties:
+            Path: /object/{key+}
+            Method: get
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - S3ReadPolicy:
+            BucketName: !Ref BucketName
+
+Outputs:
+  FunctionName:
+    Value: !Ref SqsToS3Function
+  ApiUrl:
+    Value: !Sub \"https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/object\"
